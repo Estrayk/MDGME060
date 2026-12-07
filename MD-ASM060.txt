@@ -1,0 +1,88 @@
+MDGME060 - Mega Drive: 68060 assembly loops "asm060" (branch claude/md-asm-060)
+==============================================================================
+
+Written by Claude (Anthropic) at the user's request, as a test candidate.
+Not yet built with m68k-amigaos-gcc and not yet run on a real 68060.
+The GUI default stays "gme"; nothing changes unless asm060 is chosen.
+
+What it is
+----------
+The Mega Drive engine stays GME 0.5.2 with its Gens YM2612 and its FIR
+resampler; the sound is bit-identical. Two hot loops get MC68060 assembly
+versions:
+1. YM2612 channel loop without LFO (ym2612_update_chan<algo, 0, plain/SSG>),
+   8 algorithms x plain/SSG-EG x centre/masked panning = 32 loops.
+   Channels with LFO keep GME's C loops.
+2. Fir_Resampler<12> (Original quality) and <4> (Fast) inner loop.
+
+Why it should be faster on a 68060
+----------------------------------
+The arithmetic is the same; the order of the instructions changes. GCC emits
+each step after the previous one, so on the 68060:
+- a register just computed and then used as a table index (every SIN_TAB,
+  TL_TAB and ENV_TAB lookup) stalls the pipeline about 2 clocks;
+- the second integer pipe stays mostly idle.
+tools/gen_ym2612_060.py writes one sample's instructions in dependency form
+and orders them with a list scheduler using those 68060 rules: two
+instructions per clock when independent, at most one data-cache access per
+clock (conservative), MULS only in the primary pipe, 2-clock change/use
+distance for address registers and indexes, compare+branch kept together.
+Independent work (the four envelopes, the second operator chain, phase
+updates) fills the stall slots.
+Other changes: phases and table bases in registers; envelope events call
+GME's own update_envelope_() through md_ym060_event(); the stereo output
+add uses the high word of the sum directly (swap), the same 16-bit result.
+
+Estimated clocks per channel and sample, same 68060 model for both
+(GME's loop taken from the GCC -O3 -mno-bitfield output, in its order):
+  GME C, algorithm 4 plain:     109
+  asm060, plain loops:          43-49
+  asm060, SSG-EG loops:         55-61
+  FIR (12 taps), per output:    GME 86 in source order, asm060 38 + tail
+This is a model, not a measurement. QEMU counts instructions only and
+cannot show pipeline stalls; there the whole engine goes from 1003 to 828
+instructions per frame on Alisia Dragoon at 22050 Hz (-17%).
+
+Files
+-----
+tools/gen_ym2612_060.py   generator (python3); run
+                          python3 tools/gen_ym2612_060.py src/ym2612_060.S src/ym2612_060.h
+src/ym2612_060.S, src/ym2612_060.h   generated (LGPL-2.1-or-later, as GME)
+vendor/gme/Ym2612_Emu.cpp  under MD_YM_ASM060: block set-up, event callback,
+                          dispatch; md_ym060_enabled / md_fir060_enabled
+vendor/gme/Fir_Resampler.h  under MD_YM_ASM060: calls the FIR loop
+src/player.cpp            MDGME060 --core gme|asm060|asm060ym
+                          (asm060ym: YM2612 loops only, C resampler)
+build.ps1                 assembles src/ym2612_060.S; -MDCore gme|asm060
+                          selects the GUI default (MD_YM060_DEFAULT)
+tests/md_ym060_compare.cpp, tests/md_ym060_bench.cpp, tests/md060_song.h
+PC builds (host tests) do not define MD_YM_ASM060 and are unchanged.
+
+Verification (m68k-linux-gnu-gcc 13 -m68060 -O3 -mno-bitfield, qemu-m68k)
+--------------------------------------------------------------------------
+- md_ym060_compare (chip): random register streams incl. SSG-EG, all
+  algorithms, feedback, panning, timers/CSM, channel 3 mode, LFO on/off,
+  resets, muting, run lengths 1-4000, many rates/clocks: 3,600 cases =
+  349,995,696 samples identical (ASM vs GME C, same binary, switch toggled).
+- md_ym060_compare engine: 310 random songs (FM, PSG, DAC 0x8n, streams,
+  loops) in Original, Fast and custom FM-rate modes + Alisia Dragoon and the
+  bench songs: 92,173,022 frames identical.
+- Alisia Dragoon complete (3,200,000 frames) at 22050 Original and 44100
+  Fast: same checksums for both.
+
+How to test on the Amiga
+------------------------
+Build:  ./build.ps1 -Toolchain <path> -BuildCLI                 (GUI: gme)
+        ./build.ps1 -Toolchain <path> -BuildCLI -MDCore asm060
+        MDGME060 song.vgz --core gme      --rate 22050 --bench --seconds 60
+        MDGME060 song.vgz --core asm060   --rate 22050 --bench --seconds 60
+        MDGME060 song.vgz --core asm060ym --rate 22050 --bench --seconds 60
+asm060ym separates the YM2612 gain from the resampler gain. Also try
+--quality fast. Same song and settings, three runs each.
+
+Known limits
+------------
+- Channels with LFO (AM or FM) use GME's C loops.
+- First AmigaOS assembly with these directives (.balignw, (An,Dn.w*2)
+  indexes, .L local labels); if the Amiga assembler objects, the generator
+  is the place to adapt.

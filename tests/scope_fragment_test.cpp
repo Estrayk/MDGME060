@@ -1,0 +1,7 @@
+#include "song_engine.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <vector>
+static void ck(bool b,const char*s){if(!b){fprintf(stderr,"FAIL fragment audio: %s\n",s);exit(1);}}
+static void test(const char*file,unsigned rate,bool fast,bool mixed=false){SongEngine full,split;ck(!full.open(file,rate,fast)&&!split.open(file,rate,fast),"open");std::vector<short>a(8192),b(8192);for(unsigned k=0;k<64;k++){ck(!full.play(4096,a.data()),"whole block");for(unsigned p=0;p<4096;){unsigned part=256;if(mixed&&(k%3==0 || (k%3==1 && p>=768)))part=4096-p;ck(!split.play_fragment(part,b.data()+2*p,p==0),"fragment");unsigned x,y;bool d;int m;split.activity(x,y,d,m);p+=part;}if(a!=b){for(unsigned j=0;j<a.size();j++)if(a[j]!=b[j]){fprintf(stderr,"file=%s rate=%u fast=%d block=%u sample=%u values%d/%d\n",file,rate,fast,k,j,a[j],b[j]);break;}ck(false,"4096 vs16x256 PCM equality");}}printf("PASS fragments %s %u fast%d\n",file,rate,fast);}
+int main(int argc,char**argv){if(argc>1){test(argv[1],22050,false);test(argv[1],44100,false);return 0;}const char*files[]={"tests/stereo.vgm","tests/tone.vgz","tests/tone.d00","tests/tone.rad","tests/tone.hsc","tests/ym.vgm","tests/pcm.vgm","tests/neo-fm.vgm","tests/neo-ssg.vgm","tests/neo-a.vgm","tests/neo-b.vgm"};for(unsigned i=0;i<11;i++){test(files[i],22050,false);test(files[i],44100,false);}test("tests/stereo.vgm",22050,true);test("tests/stereo.vgm",44100,true);const char*mixed[]={"tests/stereo.vgm","tests/tone.d00","tests/pcm.vgm","tests/neo-fm.vgm"};for(unsigned i=0;i<4;i++)test(mixed[i],22050,false,true);}

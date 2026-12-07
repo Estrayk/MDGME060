@@ -1,0 +1,45 @@
+MDGME060GUI1.8.4-test - AHI master volume,20 November2026
+
+New volume slider next to Original/Fast:0..100%, initially100%.
+The quality selector is96px wide so Original fits Topaz8. A vertical
+72x20px slider occupies the remaining width, without text or percentage.
+Controls stay inside the existing600px window; channel geometry is unchanged.
+Volume remains enabled for all four engines, including when quality is greyed.
+The setting persists between songs for the current run, not across launches.
+
+The application sends AHI amplitude changes only when the value changes.
+Both low-level paths update immediately through AHI_SetVol: a centered
+interleaved stereo voice, or two mono voices with preserved full L/R pan.
+The saved level is also used when queues restart. Legacy device-interface
+fallback uses the new level for future requests; requests already owned by
+the device are never modified, so this path can respond after queued audio.
+No synthesis, clipping, PCM scaling or source-buffer changes are introduced.
+100% preserves the previous amplitude;0% requests mute. Maximum is unity.
+Oscilloscopes still show pre-AHI PCM, so their amplitude does not track volume.
+AHI/driver mixing may have a different cost at reduced volume: this avoids
+application-side sample multiplication, not a guarantee of zero totalCPU cost.
+CPU Load still measures generation only, not AHI/graphics.
+
+The short vertical fader stays within the existing20px row.
+Slider callbacks use GadTools GADGETDOWN/MOUSEMOVE/GADGETUP; moving the mouse
+without dragging a gadget does not adjust volume. The active audio pointer
+is installed only after successful open and cleared before audio teardown.
+No new devices/libraries, worker tasks or allocations are added for volume.
+
+Native GUI compilation succeeded. Meaningful host checks passed:
+-AHI device transport: default100%,25%,mute,max clamp, equal LR, source PCM
+ unchanged, queued requests not mutated, allocation/failure/abort cleanup.
+-Production direct-volume helper: stereo and planar mode,0..unity,
+ unchanged pan/control state, partial-open guard.
+-Production planar backend:1000 buffer transitions, exactLR, independent
+ ownership callbacks, failure cleanup and quarter-volume queue restart.
+Run tests/check-volume.ps1 -HostCompiler <host-g++.exe> to reproduce.
+
+Based on selected1.8.1-test: YM-only ASM for Mega Drive with C FIR;
+Claude060 forOPL2/X68/Neo. Scope visual2x MD/Neo,1x OPL/X68 retained.
+All engines retain their existing native code. Canonical README/icon and
+historical versions preserved. Final1.8 remains untouched.
+
+Hardware GUI layout, live slider behavior and AHI driver tests remain pending
+on Paula and the sound card. No-FPU/no-MMU hardware execution remains
+unvalidated; compilation/linking stay68060 soft-float with OS math helpers.

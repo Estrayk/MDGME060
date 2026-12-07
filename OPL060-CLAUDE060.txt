@@ -1,0 +1,115 @@
+MDGME060 - OPL2 core "claude060" (test branch claude/opl-core-060)
+===================================================================
+
+Written by Claude (Anthropic) at the user's request, as a test candidate.
+Not yet built with m68k-amigaos-gcc and not yet run on a real 68060.
+The GUI default stays "fmopl"; nothing changes unless claude060 is chosen.
+
+Goal
+----
+1. Same quality: output bit-identical to the current OPL2 path
+   (vendor/adplug/fmopl.c, FMOPL 0.37a, with the five OPL_OPT_* options
+   enabled in fmopl.h), for D00, RAD 1.0, HSC and YM3812 VGM/VGZ.
+2. Less CPU on an MC68060 without FPU.
+The AdPlug players, VGM reader and engine timing are unchanged; only the
+YM3812 sample generation is replaced.
+
+Files
+-----
+src/opl060.c          new core, LGPL-2.1-or-later. It compiles
+                      vendor/adplug/fmopl.c a second time inside itself with
+                      the public names prefixed opl060_ (tables, register
+                      writes, key on/off, timers, activity are therefore the
+                      same code), then adds the new generation loop
+                      opl060_update(). Both cores can be linked together.
+src/opl060.h          interface (opl060_OPLCreate, opl060_OPLWrite,
+                      opl060_update, ...).
+src/opl_engine.cpp    core "claude060" accepted next to "fmopl". The
+                      production GUI fixes the core at compile time
+                      (MD_OPL_FIXED_CORE), as for X68000 and Neo Geo, so only
+                      one core is linked.
+src/song_engine.cpp   GUI core from OPL_GUI_CLAUDE060.
+src/opl_test_main.cpp OPLTest060: Shell player/bench with --core.
+build.ps1             -OplCore fmopl|claude060 (GUI, default fmopl);
+                      -BuildOplCLI builds OPLTest060 with both cores.
+tests/build-host.ps1, tests/integration-test.ps1   src/opl060.c added;
+tests/build-clean-host.ps1  -DMD_OPL_FIXED_CORE=0 (production default).
+tests/opl060_compare.c        chip-level differential test
+tests/opl060_engine_compare.cpp  engine-level differential test
+
+How it differs from "fmopl" (same arithmetic, different order of work)
+---------------------------------------------------------------------
+FMOPL computes the whole chip one sample at a time and keeps all state in
+memory; the output goes through global pointers (outd, feedback2,
+connect1), so with -fno-strict-aliasing every write forces reloads.
+claude060 renders channel by channel in blocks of up to 256 samples:
+- Envelope: the value only changes when evc >> ENV_BITS changes or a phase
+  ends. The number of samples until then is computed once, so the inner
+  loops have no envelope work. A phase change is applied exactly on its
+  sample, before the output is computed, as OPL_CALC_SLOT does.
+- LFO: AM and vibrato values are held over runs of samples with the same
+  table value (the counters advance less than one entry per sample).
+- Operator phases and feedback history in locals; one loop per case
+  (connection, feedback, which slots are audible). A silent slot keeps its
+  phase still, as in FMOPL.
+- Rhythm mode: one rand() per sample is drawn in order first (same noise
+  sequence as FMOPL), BD is rendered like a modulated channel with x2
+  output, then SD/TAM/TOP-CY/HH in one loop with locals.
+- A channel with both slots off and no feedback history is skipped for
+  the block: this is the existing OPL_OPT_IDLE condition, in which the
+  original does nothing either.
+
+Verification done here (PC, GCC 13, and m68k-linux-gnu-gcc 13 -m68060
+-O3 -mno-bitfield under qemu-m68k; not m68k-amigaos-gcc, not real hardware)
+---------------------------------------------------------------------------
+- opl060_compare (chip level): random register streams (key on/off,
+  frequencies, TL/KSL, AR/DR, SL/RR, AM/VIB/EG-TYP/KSR/MUL, waveforms,
+  feedback/connection, rhythm mode and drum keys, LFO depths, timers, CSM
+  bit, raw registers), resets, random LFO phases, run lengths 1-8000, rates
+  8000-50000 Hz, four clocks. Output and activity compared.
+  PC: 12,000 cases = 1,945,870,678 samples identical.
+  68060 build: 1,200 cases = 194,112,301 samples identical.
+- opl060_engine_compare: 3,400 random YM3812 VGM songs (loops, restarts,
+  random block sizes and rates) plus the D00/RAD/HSC/VGM/VGZ fixtures of
+  the existing tests: 571,495,798 frames identical.
+- Existing opl_engine_test and opl_formats_test pass with either core.
+- gcov: 100% of the new code in opl060.c executed.
+- AddressSanitizer and UndefinedBehaviorSanitizer: no reports.
+
+Executed 68060 instructions per output frame (qemu-m68k trace, same
+binary, frames 20,000 to 80,000; 9 voices with vibrato/AM/feedback on some,
+or 6 voices + rhythm). A proxy, not cycles: caches, pairing and memory
+speed are not modelled. The real 68060 decides.
+
+  test                         rate    fmopl  claude060
+  9 melodic voices             22050    755      371
+                               44100    753      322
+  6 voices + rhythm            22050    789      501
+                               44100    772      423
+
+The rhythm figures include about 60 instructions per frame of the Linux
+C library rand(); libnix's rand() on the Amiga may cost a different amount
+(both cores call it the same number of times).
+Code size (68060 build): opl060.o text 22.6 KB (includes its own copy of
+the FMOPL chip code), fmopl.o 13.3 KB. Only one is in the GUI.
+
+How to test on the Amiga
+------------------------
+Build:  ./build.ps1 -Toolchain <path> -BuildOplCLI               (GUI: fmopl)
+        ./build.ps1 -Toolchain <path> -BuildOplCLI -OplCore claude060
+OPLTest060 accepts both cores in the same binary:
+        OPLTest060 song.d00 --core fmopl     --rate 22050 --bench
+        OPLTest060 song.d00 --core claude060 --rate 22050 --bench
+Same song, rate and settings, three runs each; compare times and listen,
+especially songs with drums (rhythm mode), vibrato and tremolo.
+
+On the PC:
+        opl060_compare N seed
+        opl060_engine_compare N seed [song files]
+
+Known limits
+------------
+- Same features as "fmopl" (one YM3812; FMOPL's sound, including its
+  rand() noise).
+- The rhythm instruments gain less than melodic voices.
+- This branch starts from main 1.7.6-test.

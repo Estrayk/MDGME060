@@ -1,0 +1,18 @@
+build/
+*.o
+*.exe
+*.pcm
+*.vgm
+*.vgz
+*.d00
+*.hsc
+*.rad
+
+# Original synthetic N1 test fixture (not game music).
+!tests/neo-n1-gain.vgm
+
+/MDGME060GUI
+/MDGME060
+/OPLTest060
+/X68Test060
+/NeoTest060

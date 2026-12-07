@@ -1,0 +1,117 @@
+MDGME060 - X68000 core "claude060" (test branch claude/x68-core-060)
+======================================================================
+
+Written by Claude (Anthropic) at the user's request, as a test candidate.
+Not yet built with m68k-amigaos-gcc and not yet run on a real 68060.
+The default core stays "jarek"; nothing changes unless claude060 is chosen.
+
+Goal
+----
+1. Same quality: output bit-identical to the current "jarek" X68000 path
+   (YM2151 from ym2151_fable.c with OPT_ALIGNTAB/OPT_TLSHIFT2/OPT_EG,
+   MSM6258 from okim6258.c, engine mix and clamp).
+2. Less CPU on an MC68060 without FPU.
+VGM/VGZ reading is unchanged: src/x68_engine.cpp still parses the file;
+only the two chips and the per-sample PCM/mix loop are replaced.
+
+Files
+-----
+src/x68c.h          interface
+src/x68c_ym.c       YM2151. GPL-2.0-or-later, derived from MAME ym2151.c
+                    (Jarek Burczynski, Ernesto Corvi). ROM tables are
+                    copied verbatim from ym2151_fable.c.
+src/x68c_pcm.c      MSM6258 + stream feed + mix + clamp. BSD-3-Clause,
+                    derived from MAME okim6258 (Barry Rodewald).
+src/x68_engine.cpp  core "claude060" accepted next to "jarek"; dispatch only.
+src/song_engine.cpp GUI core chosen at build time (X68_GUI_CLAUDE060).
+build.ps1           new cores always compiled (x68Flags: -O3 -mno-bitfield);
+                    -X68Core claude060 makes the GUI use them.
+tests/x68c_compare.c          core-level differential test
+tests/x68c_engine_compare.cpp whole-engine differential test (VGM files)
+tests/x68c_bench.cpp          synthetic songs and a frame-rendering probe
+
+How it differs from "jarek" (same arithmetic, different order of work)
+---------------------------------------------------------------------
+- Chip-wide per-sample values (envelope clock ticks, LFO AM/PM, noise bit,
+  timer A / CSM) are computed once per block (<= 256 samples) into small
+  arrays. Then each channel is rendered for the whole block.
+- One loop per algorithm (8), with the four operator phases, feedback
+  history and the delayed M1 value in local variables: no routing
+  pointers, no reloads caused by -fno-strict-aliasing.
+- Attenuation kept pre-multiplied by 4. Without AM it is clamped to 832,
+  where the tables give exactly 0, so the "operator silent" tests vanish.
+- Envelope ticks: the next tick that can change any operator of the
+  channel is computed directly ((cnt | mask) + 1); other ticks cost one
+  compare. Zero-rate steps that provably change nothing are skipped.
+- LFO PM: phase steps are computed once per run of samples with the same
+  PM value (the original per-channel cache logic), not per sample.
+- AMD = PMD = 0: AM and PM are 0 without evaluating the waveform
+  (a*0/128 and p*0/128 are 0 in the original).
+- Channel with all four operators off and no feedback history: skipped
+  for the block (one test per channel per block). This is not the
+  rejected per-sample X1 check; build with -DX68C_NO_IDLE_SKIP to measure
+  without it. Output is identical either way.
+- CSM: a block ends on the sample where a CSM key request is applied, so
+  the key-on/off happens at the original point.
+- 32-bit tables (3 KB) aligned by hand (AmigaOS does not promise 16-byte
+  static alignment); the chip structure is 16-byte aligned on the heap.
+- Run time uses 32-bit integers only. Doubles are used only to build the
+  tables, with the same formulas as the original, so the same libm gives
+  the same tables. x68c_ym_tables_ok() repeats the TLSHIFT2 identity check.
+- MSM6258: decoder inlined with state in locals; stream bytes, decoder
+  ticks, (fm*4 + pcm*7)/8 and the 16-bit clamp in one loop, same order.
+
+Verification done here (PC, GCC 13, and m68k-linux-gnu-gcc 13 -m68060
+under qemu-m68k; not m68k-amigaos-gcc, not real hardware)
+----------------------------------------------------------------------
+- x68c_compare: random register streams (all algorithms, feedback, LFO
+  waveforms, AMD/PMD, noise, CSM/timer A, test register, KC/KF, DT1/DT2,
+  resets), random block sizes, rates 8000-48000 Hz, clocks 1-8 MHz.
+  20,000 cases = 1.61e9 samples identical on PC; 2,500 cases = 2.0e8
+  samples identical with the 68060 build. Every activity mask identical.
+  MSM6258: control/data/pan/divider/clock writes, streams with repeat and
+  reverse, mixed output and all state identical.
+- x68c_engine_compare: 300 generated VGM songs with YM2151, MSM6258 data
+  blocks and stream commands 0x90-0x95, loops and restarts, plus
+  tests/ym.vgm, pcm.vgm, loop.vgm: 2.8e8 stereo frames identical
+  (1.0e8 with MSM6258 output), same meters and error states.
+- gcov: 99.5% of x68c_ym.c and 96% of x68c_pcm.c lines executed (the rest
+  are allocation failures and table self-check failures).
+- AddressSanitizer and UndefinedBehaviorSanitizer: no reports.
+- Existing tests/x68_test.cpp still passes.
+
+Executed 68060 instructions per output frame (qemu-m68k trace, same
+binary, load time subtracted). This is a proxy, not cycles: caches,
+pairing and memory speed are not modelled. The real 68060 decides.
+
+  song (tests/x68c_bench)              rate    jarek  claude060
+  make: 8 voices + PCM hits            22050   1568     803
+                                       44100   1226     536
+  makedense: writes every 4 ms         22050   1574     821
+                                       44100   1229     542
+  makeheavy: LFO AM+PM all, noise      22050   1672    1060
+                                       44100   1339     723
+
+Code size (68060 build): x68c_ym.o text 34.5 KB (16 specialised loops of
+about 0.9 KB; a block only touches the loops of the algorithms in use),
+x68c_pcm.o 2.5 KB. Static data 8.3 KB instead of 32.4 KB (the 3 KB of
+synthesis tables are what the inner loops read; per-chip frequency tables
+are the same as in "jarek").
+
+How to test on the Amiga
+------------------------
+Build:      ./build.ps1 -Toolchain <path> -BuildX68CLI              (GUI: jarek)
+            ./build.ps1 -Toolchain <path> -BuildX68CLI -X68Core claude060
+X68Test060 accepts both cores in the same binary:
+            X68Test060 song.vgz --core jarek     --rate 22050 --bench
+            X68Test060 song.vgz --core claude060 --rate 22050 --bench
+Same song, rate and settings, three runs each, compare the times and
+listen. On the PC, tests/host-test.ps1 also runs both differential tests.
+
+Known limits
+------------
+- Same features as "jarek": one YM2151, 4-bit MSM6258, no VGM volume
+  overrides.
+- If the Amiga libm built different tables than the PC, both cores would
+  still agree with each other (same formulas); x68c_compare can be run on
+  the Amiga to confirm.

@@ -1,0 +1,14 @@
+MDGME060 final1.91 - 05 December 2026
+
+Authorized final release based on1.9, retaining original Topaz8 layout.
+Main window title: VGM Amiga Player By Estrayk.
+Bypass switchable analogue Paula filter at GUI startup and after successful
+AHI open using one BSET of CIA-A PRA bit1. Other bits preserved; setting
+left off at exit. Power LED may dim. Other programs can change this shared
+state. External sound-card filters and fixed circuitry are unaffected.
+No polling or per-sample processing added. All synthesis/AHI/scope code
+unchanged. Native build/instruction inspection is not real-Amiga filter
+validation. No-FPU/no-MMU execution remains unvalidated; soft-float libnix
+uses OS mathieee libraries. Author README wording and credits preserved,
+with version/history additions only. Includes both supplied user icons.
+Prior final releases preserved. No Aminet upload performed.

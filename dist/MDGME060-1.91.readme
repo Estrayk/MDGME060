@@ -1,0 +1,167 @@
+Short:        Mega Drive / OPL2 / X68000 / Neo Geo player
+Author:       Estrayk
+Uploader:     estrayk33.gmail.com
+Type:         mus/play
+Version:      1.91
+Architecture: m68k-amigaos
+Requires:     AmigaOS 3.x, MC68060, AHI v4+
+
+
+                     MDGME060
+             VGM Amiga Player by Estrayk
+
+DESCRIPTION
+
+MDGME060 is an Amiga player for... 
+
+Sega Mega Drive / Genesis VGM and VGZ music player. It uses a
+68060-optimized Game_Music_Emu engine and plays stereo audio through AHI.
+VGZ files are decompressed at load time.
+
+YM3812 / OPL2 playback uses AdPlug 2.4 format replayers and the FMOPL
+emulation model. Supported formats are D00, RAD 1.0 (OPL2), HSC, and
+single-YM3812 VGM/VGZ.
+
+X68000 VGM/VGZ support: one YM2151 (eight stereo FM voices)
+with optional OKI MSM6258 (one 4-bit ADPCM channel).
+Engine from Jarek Burczynski's classic emulator as distributed
+by libvgm, MSM6258 code derived from Barry Rodewald's core.
+
+Neo Geo VGM/VGZ support: one YM2610, with four FM voices,
+three SSG channels, six ADPCM-A channels and one ADPCM-B channel.
+
+
+REQUIREMENTS
+
+- AmigaOS 3.x and Motorola 68060 50Mhz
+- AHI version 4 or later, configured on Unit 0.
+
+
+USAGE
+
+Oscilloscope  View -> Oscilloscopes toggles the independent stereo window.
+              It can be opened or closed during playback.
+              The optional display consumes CPU while open. CPU Load
+              measures synthesis only, excluding visualization.
+
+Open...   Select one or more .d00, .rad, .hsc, .vgm or .vgz files (up to 128 entries).
+          The list is replaced and the first selected file starts playing
+          automatically. Opening the requester stops current playback.
+
+Volume    The unlabelled vertical slider to the right of Original/Fast
+          adjusts AHI volume from mute to 100%
+
+Rate      Select 22050 Hz or 44100 Hz for all four engines. Changes apply
+          when playback is started again.
+
+Quality   Original / Fast applies to Mega Drive playback only. This
+          selector is disabled during OPL2, X68000 and NeoGeo playback.
+          
+Play      Play or restart the selected song.
+
+Next      Select and play the next song in the list. Does nothing if
+          there is only one entry or the last entry is selected.
+
+Double    Double-click a song in the list to play it directly. A single
+          click selects a song without starting it.
+
+Pause     Pause/resume playback.
+
+Stop      Stop playback.
+
+Esc       Stop playback and leave the window open.
+
+Close     Close the window to stop playback and exit.
+
+
+CREDITS AND LICENSES
+
+Amiga player, GadTools GUI and 68060 port: Estrayk and CodeX(OpenAI)
+
+Claude060 core reorganization and sample-generation code: Claude
+(Anthropic), commissioned and tested by Estrayk. The X68000, Neo Geo and
+OPL2 cores retain their original models, tables, credits and licenses.
+Mega Drive retains the selected Game_Music_Emu model and now uses
+Claude's 68060 ASM generation loops for channels without LFO.
+ASM and its generator derive from GME/Gens and retain LGPL2.1+ terms.
+
+Game_Music_Emu 0.5.2 (GME): Shay Green, also known as blargg.
+Original library copyright (C) 2003-2006 Shay Green
+  YM2612 emulation is based on Gens by Stephane Dallongeville.
+
+AdPlug 2.4: Simon Peter and the AdPlug contributors.
+  D00, RAD and HSC format replayers; LGPL 2.1 or later, subject to the
+  preserved source notices. RAD derives from the public-domain Reality
+  RAD replayer. https://github.com/adplug/adplug
+
+FMOPL: Tatsuyuki Satoh and the contributors credited in fmopl.c.
+  The LGPL-relicensed classic core bundled with AdPlug 2.4 is used.
+  Nuked is not linked into this player.
+
+libbinio: Simon Peter and contributors; LGPL 2.1 or later.
+  Binary file input for AdPlug. https://github.com/adplug/libbinio
+
+X68000 emulation sources from libvgm:
+  YM2151: Jarek Burczynski and Ernesto Corvi; GPL 2.0 or later.
+  Optimization ideas credited to Tatsuyuki Satoh in the original source.
+  MSM6258: Barry Rodewald; BSD 3-Clause.
+  libvgm adaptations: Valley Bell and contributors; source notices kept.
+  Snapshot c5c03a2c2514d38d2ab7b7e8dbd021af0b8292cb.
+  https://github.com/ValleyBell/libvgm
+
+Original VGM adapters and Amiga integration: MIT licensed.
+
+zlib 1.3.1, used for VGZ/gzip decompression:
+  Jean-loup Gailly and Mark Adler. See LICENSE.zlib and source notices
+  for the full copyright and license terms.
+
+Original player code is MIT licensed. Game_Music_Emu retains its LGPL
+2.1-or-later license. AdPlug, FMOPL and libbinio retain their LGPL
+licenses and source notices. zlib retains its own license. See the included
+license texts and source notices. The combined GUI executable is
+subject to GPL 2.0-or-later terms because it includes the YM2151 and
+YM2610-derived cores.
+Its complete corresponding source is supplied in the companion source
+archive. This is not an all-MIT executable.
+
+HISTORY
+
+1.91 (5-Dec-2026)
+  Minor bug fixes
+
+1.9 (20-Nov-2026)
+  Claude optimizations
+  Volume control slider
+
+1.8 (19-Nov-2026)
+  Stable NeoGeo playback.
+
+1.7 (18-Nov-2026)
+  Added experimental YM2610 NeoGeo VGM/VGZ playback.
+  
+1.6 (17-Nov-2026)
+  Added optional stereo oscilloscopes
+
+1.5 (16-Nov-2026)
+  Optimizations
+
+1.4 (15-Nov-2026)
+  Integrated stable YM2151 + MSM6258 X68000 VGM/VGZ playback
+  
+1.3 (14-Nov-2026)
+  Stable OPL2 support.
+  Support for standard Adlib tracker formats: D00, RAD and HSC.
+  Experimental YM2151 for Sharp X68000 vgm tunes. 
+
+1.2 (14-Nov-2026)
+  Experimental OPL2 vgm support
+
+1.1 (13-Nov-2026)
+  Improved compatibility with 16-bit AHI sound cards using the standard
+  low-level AHI interface and interleaved stereo buffering.
+
+1.0 (02-Nov-2026)
+  First final release.
+
+0.9 (18-Oct-2026)
+  First beta without gadtools interface. RC1

@@ -1,0 +1,126 @@
+MDGME060 - Neo Geo core "claude060" (test branch claude/neo-core-060)
+=====================================================================
+
+Written by Claude (Anthropic) at the user's request, as a test candidate.
+Not yet built with m68k-amigaos-gcc and not yet run on a real 68060.
+The default core stays "mame"; nothing changes unless claude060 is chosen.
+
+Goal
+----
+1. Same quality: output bit-identical to the current "mame" Neo Geo path
+   (src/neo_core.c built with NEO_NARROW, NEO_COMPACT, NEO_DATA_ALIGN,
+   NEO_PCM_TABLES, NEO_PCM_ALIGN, NEO_MIX_FAST, NEO_DIV_SHIFT; src/neo_ssg.c;
+   vendor ymdeltat.c; engine gain and mix).
+2. Less CPU on an MC68060 without FPU.
+VGM/VGZ reading is unchanged: src/neo_engine.cpp still parses the file;
+only the YM2610 (FM, SSG, ADPCM-A, ADPCM-B) and its mix are replaced.
+
+Files
+-----
+src/neo060.h          interface
+src/neo060.c          YM2610 core. GPL-2.0-or-later, derived from MAME
+                      fmopn.c / ymdeltat.c (Jarek Burczynski, Tatsuyuki
+                      Satoh). SSG uses the EMU2149 code already in the tree
+                      (src/neo_ssg.c) for the rare set-ups, and the same
+                      arithmetic in a block loop for the default one.
+src/neo_engine.cpp    core "claude060" accepted next to "mame"; dispatch only.
+src/song_engine.cpp   GUI core chosen at build time (NEO_GUI_CLAUDE060).
+src/neo_test_main.cpp NeoTest060: Shell player/bench with --core.
+build.ps1             neo060.c always compiled with the Neo Geo flags;
+                      -NeoCore claude060 makes the GUI use it;
+                      -BuildNeoCLI builds NeoTest060.
+tests/build-host.ps1  neo060.c added to the PC build.
+tests/neo060_compare.cpp  chip-level and engine-level differential test
+tests/neo060_bench.cpp    synthetic songs and a frame-rendering probe
+tests/neo060_song.h       small VGM writer used by both
+
+How it differs from "mame" (same arithmetic, different order of work)
+---------------------------------------------------------------------
+- Chip-wide per-sample values (LFO AM/PM, envelope clock ticks, runs of
+  samples with the same PM value) are computed once per block (<= 256
+  samples). Then each FM channel is rendered for the whole block.
+- One loop per algorithm (8) and AM on/off, with operator phases,
+  feedback history and outputs in local variables: no routing pointers,
+  no reloads caused by -fno-strict-aliasing. M1 output is used at once,
+  as in OPN (unlike the YM2151 delay).
+- Attenuation clamped where the tables give exactly 0, so there are no
+  per-operator "silent" tests in the inner loop.
+- Envelope: the next tick that can change the channel is computed
+  directly ((cnt | mask) + 1); ticks run after the sample, as in OPN.
+- Timer A step (int)(freqbase*4096) is computed once when the clock is
+  set. The original evaluates it per sample in soft-float.
+- Length-0 update before each register write (ym2610_update_req) is
+  reproduced exactly (frequency/EG refresh of all channels, SSG-EG).
+- Rare modes use a per-sample path that follows the original line by
+  line: SSG-EG, channel 3 special mode with PM, CSM, 1-sample renders.
+- ADPCM-A: 6 channels decoded per block with state in locals.
+- ADPCM-B: block loop for external-memory playback (the Neo Geo case);
+  other modes call the original YM_DELTAT_ADPCM_CALC.
+- SSG: block loop for the default set-up (quality 0, centre pan, stereo,
+  no 3-channel PCM mode); anything else calls the original EPSG code.
+- Mixer: the four gain paths of neo_core_render, same order and clamps.
+- Idle FM channel (all operators off, no feedback history): skipped for
+  the block (one test per channel per block, not the rejected per-sample
+  X1 check). Build with -DNEO060_NO_IDLE_SKIP to measure without it.
+  Output is identical either way.
+- Tables and the chip structure aligned to 16 bytes by hand (AmigaOS does
+  not promise static alignment). Run time uses integers only; doubles
+  only build the tables with the original formulas. neo060_tables_ok()
+  does a quick structural self-check.
+
+Verification done here (PC, GCC 13, and m68k-linux-gnu-gcc 13 -m68060
+under qemu-m68k; not m68k-amigaos-gcc, not real hardware)
+----------------------------------------------------------------------
+- neo060_compare (chip level): random writes covering FM on all
+  channels, all algorithms, SSG-EG, LFO, timers with CSM and channel 3
+  special mode, SSG tone/noise/envelope, ADPCM-A, ADPCM-B, resets,
+  1-sample renders, every gain/mixer path, activity values.
+  PC: 5,000 cases = 394,143,102 samples, 2,918,139 writes, identical.
+  68060 build: 1,500 cases = 1.27e8 samples, identical.
+- neo060_compare engine: random VGM songs with ROM blocks, volume
+  modifier and timers. PC: 200 songs = 96,758,202 frames identical
+  (91,244,182 with ADPCM sounding). 68060 build: 80 songs = 3.75e7 frames.
+- gcov: 99.35% of neo060.c lines executed (the rest cannot happen on a
+  YM2610 or are the table-failure path).
+- AddressSanitizer and UndefinedBehaviorSanitizer: no reports.
+
+Executed 68060 instructions per output frame (qemu-m68k trace, same
+binary, load time subtracted). This is a proxy, not cycles: caches,
+pairing and memory speed are not modelled. The real 68060 decides.
+
+  song (tests/neo060_bench)                  rate    mame  claude060
+  make: FM voices, SSG, ADPCM-A/B            22050   1292     630
+                                             44100   1063     519
+  makeheavy: LFO, SSG noise+env, ADPCM-B on  22050   1445     761
+                                             44100   1193     618
+  maketimers: as make, timers A/B running    22050   1302     633
+
+Remaining claude060 cost (make, 22050): FM ~271, SSG ~72, ADPCM-B ~59,
+ADPCM-A ~56, block set-up and mix ~49 instructions per frame.
+Code size (68060 build): neo060.o text 55.1 KB, neo_core.o 66.1 KB.
+Load and init cost is the same (about 2.9M instructions).
+
+How to test on the Amiga
+------------------------
+Build:      ./build.ps1 -Toolchain <path> -BuildNeoCLI             (GUI: mame)
+            ./build.ps1 -Toolchain <path> -BuildNeoCLI -NeoCore claude060
+NeoTest060 accepts both cores in the same binary:
+            NeoTest060 song.vgz --core mame      --rate 22050 --bench
+            NeoTest060 song.vgz --core claude060 --rate 22050 --bench
+Same song, rate and settings, three runs each, compare the times and
+listen, especially songs with ADPCM drums, SSG and SSG-EG instruments.
+
+On the PC (needs -DHAVE_STDINT_H for the vendor headers):
+            neo060_compare N seed             chip-level test
+            neo060_compare engine N seed [files.vgm ...]
+            neo060_bench make|makeheavy|maketimers song.vgm
+            neo060_bench mame|claude060 song.vgm 22050 15000   (checksum)
+
+Known limits
+------------
+- Same features as "mame": one YM2610/YM2610B, same VGM handling.
+- ADPCM-B in CPU-memory mode and non-default SSG set-ups use the
+  original functions (correct, just not faster).
+- This branch starts from main. build.ps1 and src/song_engine.cpp were
+  also changed on claude/x68-core-060; merging both needs a small manual
+  merge of those two files (the changes are independent).
